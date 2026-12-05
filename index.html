@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Animasi 3D Interaktif</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      overflow: hidden;
+      background: radial-gradient(circle at center, #0f172a 0%, #020617 100%);
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    canvas {
+      display: block;
+    }
+    .info {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: #94a3b8;
+      font-size: 14px;
+      letter-spacing: 0.5px;
+      pointer-events: none;
+      text-align: center;
+      background: rgba(15, 23, 42, 0.6);
+      padding: 8px 18px;
+      border-radius: 99px;
+      border: 1px solid rgba(56, 189, 248, 0.2);
+      backdrop-filter: blur(4px);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div class="info">Gerakkan kursor untuk memutar ruang 3D &bull; Klik untuk ledakan energi</div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    let width = canvas.width = window.innerWidth;
+    let height = canvas.height = window.innerHeight;
+
+    window.addEventListener('resize', () => {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+    });
+
+    // Pengaturan animasi
+    const PARTICLE_COUNT = 110;
+    const CONNECTION_DIST = 140;
+    const FOV = 350;
+
+    let particles = [];
+    let targetRotX = 0;
+    let targetRotY = 0;
+    let rotX = 0;
+    let rotY = 0;
+    let pulse = 0;
+
+    // Buat partikel di ruang 3D (x, y, z)
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      particles.push({
+        x: (Math.random() - 0.5) * 600,
+        y: (Math.random() - 0.5) * 600,
+        z: (Math.random() - 0.5) * 600,
+        vx: (Math.random() - 0.5) * 0.8,
+        vy: (Math.random() - 0.5) * 0.8,
+        vz: (Math.random() - 0.5) * 0.8,
+        hue: Math.random() * 60 + 180 // Nuansa cyan ke biru
+      });
+    }
+
+    // Interaksi Mouse
+    window.addEventListener('mousemove', (e) => {
+      targetRotY = ((e.clientX / width) - 0.5) * 2.5;
+      targetRotX = ((e.clientY / height) - 0.5) * 2.5;
+    });
+
+    // Efek klik untuk dorongan partikel
+    window.addEventListener('click', () => {
+      pulse = 18;
+    });
+
+    function project(p) {
+      // Rotasi sumbu Y
+      const cosY = Math.cos(rotY);
+      const sinY = Math.sin(rotY);
+      let x1 = p.x * cosY - p.z * sinY;
+      let z1 = p.z * cosY + p.x * sinY;
+
+      // Rotasi sumbu X
+      const cosX = Math.cos(rotX);
+      const sinX = Math.sin(rotX);
+      let y1 = p.y * cosX - z1 * sinX;
+      let z2 = z1 * cosX + p.y * sinX;
+
+      // Proyeksi perspektif 3D ke layar 2D
+      const scale = FOV / (FOV + z2 + 400);
+      return {
+        x: x1 * scale + width / 2,
+        y: y1 * scale + height / 2,
+        scale: scale,
+        z: z2
+      };
+    }
+
+    function animate() {
+      ctx.clearRect(0, 0, width, height);
+
+      // Haluskan rotasi kamera + auto-rotate pelan
+      rotY += (targetRotY - rotY) * 0.05 + 0.002;
+      rotX += (targetRotX - rotX) * 0.05;
+      pulse *= 0.92;
+
+      const projected = [];
+
+      // Update posisi & hitung proyeksi
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        
+        p.x += p.vx * (1 + pulse * 0.3);
+        p.y += p.vy * (1 + pulse * 0.3);
+        p.z += p.vz * (1 + pulse * 0.3);
+
+        // Pantulkan jika keluar batas kubus 3D
+        if (Math.abs(p.x) > 300) p.vx *= -1;
+        if (Math.abs(p.y) > 300) p.vy *= -1;
+        if (Math.abs(p.z) > 300) p.vz *= -1;
+
+        projected.push({ ...project(p), hue: p.hue });
+      }
+
+      // Gambar garis penghubung antar partikel yang berdekatan
+      for (let i = 0; i < projected.length; i++) {
+        for (let j = i + 1; j < projected.length; j++) {
+          const p1 = projected[i];
+          const p2 = projected[j];
+          const dx = p1.x - p2.x;
+          const dy = p1.y - p2.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+
+          if (dist < CONNECTION_DIST) {
+            const alpha = (1 - dist / CONNECTION_DIST) * 0.45 * p1.scale;
+            ctx.beginPath();
+            ctx.strokeStyle = `hsla(${p1.hue}, 90%, 65%, ${alpha})`;
+            ctx.lineWidth = p1.scale * 1.2;
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // Gambar titik partikel
+      for (let i = 0; i < projected.length; i++) {
+        const p = projected[i];
+        if (p.scale <= 0) continue;
+
+        const radius = Math.max(1.2, 3.5 * p.scale + pulse * 0.15);
+        ctx.beginPath();
+        ctx.fillStyle = `hsla(${p.hue}, 100%, 75%, ${Math.min(1, p.scale * 1.2)})`;
+        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    animate();
+  </script>
+</body>
+</html>
